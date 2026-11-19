@@ -1,0 +1,51 @@
+# Entorno local completo de la fase 1: Postgres + Redis + Engine API + worker.
+# Uso: docker compose up --build   (luego http://localhost:8000/docs)
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: shorts
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Se ejecutan en orden alfabético la primera vez que se crea la base.
+      - ./supabase/local/00_auth_shim.sql:/docker-entrypoint-initdb.d/00_auth_shim.sql:ro
+      - ./supabase/migrations/20261119000100_core.sql:/docker-entrypoint-initdb.d/10_core.sql:ro
+      - ./supabase/local/99_dev_user.sql:/docker-entrypoint-initdb.d/99_dev_user.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shorts"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  engine:
+    build: ./apps/worker
+    command: uvicorn shorts_worker.api:app --host 0.0.0.0 --port 8000
+    env_file: ./apps/worker/.env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/shorts
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    volumes: [data:/data]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: ./apps/worker
+    env_file: ./apps/worker/.env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/shorts
+      REDIS_URL: redis://redis:6379/0
+    volumes: [data:/data]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+volumes:
+  pgdata:
+  data:
