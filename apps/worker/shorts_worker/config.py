@@ -51,6 +51,37 @@ class Settings(BaseSettings):
     min_clip_seconds: float = 20.0
     max_clip_seconds: float = 50.0
     target_clip_seconds: float = 32.0
+    # Largo máximo de cada corte cuando el Short mezcla varios videos.
+    max_cut_seconds: float = 8.0
+
+    # --- IA: Claude (dirección, guion y visión) ---
+    anthropic_api_key: str = ""
+    director_model: str = "claude-opus-5-5"
+    # low | medium | high | xhigh | max. Más alto = mejores elecciones, más costo.
+    director_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    # Fotogramas que ve la IA para elegir clips (todo el material) y para el guion (los cortes).
+    director_frames: int = 48
+    script_frames: int = 32
+
+    # --- Narración ---
+    narration: Literal["auto", "on", "off"] = "auto"
+    narration_language: str = "es"
+    # auto = ElevenLabs si hay clave, si no Edge TTS (gratis)
+    tts_provider: Literal["auto", "elevenlabs", "edge", "silent"] = "auto"
+    elevenlabs_api_key: str = ""
+    # Voz de la Voice Library o un clon tuyo (Voices → ID). Por defecto: "Adam" (multilingüe).
+    elevenlabs_voice_id: str = "pNInz6obpgDQGcFmaJgB"
+    # eleven_v4 = la más expresiva. Si tu plan no la tiene, se usa eleven_multilingual_v2.
+    elevenlabs_model_id: str = "eleven_v4"
+    elevenlabs_fallback_model_id: str = "eleven_multilingual_v2"
+    elevenlabs_stability: float = 0.4
+    elevenlabs_similarity: float = 0.8
+    elevenlabs_style: float = 0.35
+    # Voz gratis (Edge TTS). Otras: es-ES-AlvaroNeural, es-AR-TomasNeural, es-MX-DaliaNeural
+    edge_voice: str = "es-MX-JorgeNeural"
+    edge_rate: str = "+8%"
+    # dB que baja el juego mientras habla la voz
+    duck_db: float = 14.0
 
     @field_validator("whisper_language", "subtitle_fonts_dir", mode="before")
     @classmethod

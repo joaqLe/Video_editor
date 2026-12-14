@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from .ai.director import build_director
 from .ai.transcribe import build_transcriber
 from .config import Settings, get_settings
 from .db import PostgresRepository
@@ -21,6 +22,7 @@ def default_context(settings: Settings | None = None) -> PipelineContext:
         repo=PostgresRepository(s.database_url),
         storage=build_storage(s),
         transcriber=build_transcriber(s),
+        director=build_director(s),
     )
 
 

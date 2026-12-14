@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shorts-worker"
-version = "0.1.0"
+version = "0.2.0"
 description = "Worker de video e IA para la app de Shorts de GTA 6"
 requires-python = ">=3.11"
 dependencies = [
@@ -20,6 +20,8 @@ dependencies = [
   "numpy>=1.26",
   "faster-whisper==1.1.1",
   "scenedetect[opencv-headless]==0.6.5",
+  "anthropic==2.20.0",
+  "edge-tts==7.4.2",
 ]
 
 [project.optional-dependencies]

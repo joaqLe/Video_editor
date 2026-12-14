@@ -81,3 +81,26 @@ def test_unknown_short_is_404(client: TestClient) -> None:
     r = client.get("/shorts/00000000-0000-0000-0000-00000000ffff",
                    headers={"X-Internal-Token": TOKEN})
     assert r.status_code == 404
+
+
+def test_several_videos_with_credits(client: TestClient, horizontal_video: Path,
+                                     vertical_rotated_video: Path) -> None:
+    h = {"X-Internal-Token": TOKEN}
+    ids = []
+    for video in (horizontal_video, vertical_rotated_video):
+        with video.open("rb") as fh:
+            up = client.post("/uploads", headers=h, files={"file": (video.name, fh, "video/mp4")})
+        assert up.status_code == 201, up.text
+        ids.append(up.json()["id"])
+
+    started = client.post("/jobs/pipeline", headers=h, json={"sources": [
+        {"asset_id": ids[0], "creator": "@CreadorUno", "url": "https://youtube.com/@uno"},
+        {"asset_id": ids[1], "own": True},
+    ]})
+    assert started.status_code == 202, started.text
+    detail = client.get(f"/shorts/{started.json()['short_id']}", headers=h).json()
+    assert detail["short"]["status"] == "ready", detail
+    assert len(detail["short"]["sources"]) == 2
+    assert {p["source"] for p in detail["short"]["selection"]["segments"]} == {0, 1}
+    assert "@CreadorUno: https://youtube.com/@uno" in detail["description"]
+    assert detail["description"].endswith("#shorts")
