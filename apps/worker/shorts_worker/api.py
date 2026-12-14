@@ -25,7 +25,18 @@ from .config import Settings, get_settings
 from .db import Repository, new_id
 from .errors import MediaError, NotFoundError, PipelineError, TransientError
 from .media import ffmpeg
-from .models import Asset, AssetKind, Job, PipelineOptions, Short, ShortStatus, Stage
+from .models import (
+    Asset,
+    AssetKind,
+    Credit,
+    Job,
+    PipelineOptions,
+    Short,
+    ShortStatus,
+    SourceRef,
+    Stage,
+)
+from .pipeline.credits import publish_text
 from .queue import enqueue_pipeline, get_queue
 from .services import context_factory
 from .storage import LocalStorage, Storage, split_key
@@ -101,8 +112,20 @@ class RegisterAssetIn(BaseModel):
     kind: AssetKind = AssetKind.SOURCE
 
 
+class SourceIn(BaseModel):
+    """Un video para el montaje y de quién es (para el crédito)."""
+
+    asset_id: str
+    creator: str = ""
+    url: str = ""
+    platform: str = ""
+    own: bool = False
+
+
 class PipelineIn(BaseModel):
     source_asset_id: str | None = None
+    sources: list[SourceIn] | None = Field(
+        None, description="Varios videos para un mismo Short (con crédito a cada creador)")
     short_id: str | None = Field(None, description="Para re-procesar un Short existente")
     user_id: str | None = None
     prompt: str = ""
@@ -120,6 +143,9 @@ class ShortOut(BaseModel):
     short: Short
     jobs: list[Job]
     render_url: str | None = None
+    # Listos para pegar en YouTube: título y descripción con créditos y hashtags.
+    title: str = ""
+    description: str = ""
 
 
 # ------------------------------------------------------------------ rutas
@@ -135,6 +161,10 @@ def health(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, An
         checks["redis_error"] = str(exc)[:200]
     checks["storage"] = settings.storage_driver
     checks["transcriber"] = settings.transcriber
+    checks["ai"] = "claude" if settings.anthropic_api_key else "sin clave (cortes automáticos)"
+    checks["voice"] = ("elevenlabs" if settings.elevenlabs_api_key and
+                       settings.tts_provider in ("auto", "elevenlabs") else settings.tts_provider
+                       if settings.tts_provider != "auto" else "edge")
     checks["ok"] = bool(checks["ffmpeg"] and checks["redis"])
     return checks
 
@@ -204,17 +234,26 @@ def start_pipeline(
         if body.prompt:
             updates["prompt"] = body.prompt
         short = repo.update_short(short.id, **updates)
-    elif body.source_asset_id:
-        source = repo.get_asset(body.source_asset_id)
-        if source.kind != AssetKind.SOURCE:
-            raise HTTPException(400, "El asset no es un video fuente")
+    elif body.source_asset_id or body.sources:
+        items = body.sources or [SourceIn(asset_id=body.source_asset_id or "", own=True)]
+        if len(items) > 12:
+            raise HTTPException(400, "Máximo 12 videos por Short")
+        refs: list[SourceRef] = []
+        for item in items:
+            source = repo.get_asset(item.asset_id)
+            if source.kind != AssetKind.SOURCE:
+                raise HTTPException(400, f"El asset {item.asset_id} no es un video fuente")
+            refs.append(SourceRef(asset_id=source.id, credit=Credit(
+                creator=item.creator.strip(), url=item.url.strip(),
+                platform=item.platform.strip(), own=item.own or not item.creator.strip())))
+        first = repo.get_asset(refs[0].asset_id)
         short = repo.create_short(Short(
-            id=new_id(), user_id=body.user_id or source.user_id or settings.default_user_id,
-            source_asset_id=source.id, prompt=body.prompt,
+            id=new_id(), user_id=body.user_id or first.user_id or settings.default_user_id,
+            source_asset_id=first.id, prompt=body.prompt, sources=refs,
             options=body.options or PipelineOptions(), status=ShortStatus.DRAFT,
         ))
     else:
-        raise HTTPException(400, "Indica source_asset_id o short_id")
+        raise HTTPException(400, "Indica source_asset_id, sources o short_id")
 
     job = repo.create_job(short.id, short.user_id)
     rq_job = enqueue_pipeline(queue, short.id, job.id, body.from_stage)
@@ -232,7 +271,9 @@ def get_short(
     url = None
     if short.render_asset_id:
         url = storage.signed_url(repo.get_asset(short.render_asset_id).storage_key)
-    return ShortOut(short=short, jobs=repo.list_jobs(short_id), render_url=url)
+    text = publish_text(short.script, short.selection, short.source_refs())
+    return ShortOut(short=short, jobs=repo.list_jobs(short_id), render_url=url,
+                    title=text["title"], description=text["description"])
 
 
 @app.get("/files/{key:path}", dependencies=[Auth])

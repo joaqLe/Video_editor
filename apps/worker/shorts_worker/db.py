@@ -115,10 +115,10 @@ class InMemoryRepository:
 # ---------------------------------------------------------------- Postgres
 
 # Columnas JSON de `shorts` y el modelo que las representa.
-_SHORT_JSON_FIELDS = {"options", "media_info", "selection"}
+_SHORT_JSON_FIELDS = {"options", "media_info", "selection", "sources", "script", "narration"}
 _SHORT_COLUMNS = {
     "prompt", "status", "options", "media_info", "proxy_asset_id", "audio_asset_id",
-    "selection", "render_asset_id", "version", "error",
+    "selection", "render_asset_id", "version", "error", "sources", "script", "narration",
 }
 _JOB_COLUMNS = {"stage", "status", "progress", "message", "error", "attempts", "rq_job_id"}
 
@@ -127,6 +127,9 @@ def _to_db(value: Any) -> Any:
     """Convierte modelos y enums a tipos que entiende psycopg."""
     if hasattr(value, "model_dump"):
         return Jsonb(value.model_dump(mode="json"))
+    if isinstance(value, list) and any(hasattr(v, "model_dump") for v in value):
+        return Jsonb([v.model_dump(mode="json") if hasattr(v, "model_dump") else v
+                      for v in value])
     if isinstance(value, dict | list):
         return Jsonb(value)
     if hasattr(value, "value"):  # Enum
@@ -184,14 +187,17 @@ class PostgresRepository:
     def _row_to_short(row: dict[str, Any]) -> Short:
         data = {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in row.items()}
         data["options"] = data.get("options") or {}
+        data["sources"] = data.get("sources") or []
         return Short.model_validate(data)
 
     def create_short(self, short: Short) -> Short:
         self._one(
-            """insert into shorts (id, user_id, source_asset_id, prompt, status, options, version)
-               values (%s,%s,%s,%s,%s,%s,%s) returning id""",
+            """insert into shorts
+               (id, user_id, source_asset_id, prompt, status, options, version, sources)
+               values (%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
             (short.id, short.user_id, short.source_asset_id, short.prompt, short.status.value,
-             Jsonb(short.options.model_dump(mode="json")), short.version),
+             Jsonb(short.options.model_dump(mode="json")), short.version,
+             Jsonb([s.model_dump(mode="json") for s in short.sources])),
             "short",
         )
         return short

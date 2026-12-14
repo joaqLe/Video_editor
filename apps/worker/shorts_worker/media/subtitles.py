@@ -7,6 +7,7 @@ con color neón y un pequeño "pop" de escala.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -95,8 +96,13 @@ def build_ass(
     font: str = "DejaVu Sans",
     style: StyleName = "neon",
     uppercase: bool = True,
+    credits: Sequence[tuple[float, float, str]] = (),
 ) -> str:
-    """Genera el archivo .ass completo. `words` ya debe estar en tiempo del clip."""
+    """Genera el archivo .ass completo. `words` ya debe estar en tiempo del clip.
+
+    `credits` son rótulos (inicio, fin, texto) que se muestran arriba, por ejemplo
+    "Clip: @creador" mientras se ve material de otro creador.
+    """
     font_size = round(height * 0.052)  # ~100 px en 1920
     margin_v = round(height * 0.26)    # zona segura sobre la interfaz de Shorts
     if style == "neon":
@@ -120,6 +126,8 @@ Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle,
 Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Main,{font},{font_size},{primary},{active},{outline},{back},-1,0,0,0,100,100,1,0,1,\
 {border},{shadow},2,60,60,{margin_v},1
+Style: Credit,{font},{round(height * 0.024)},{WHITE},{WHITE},&H99000000,&H99000000,-1,0,0,0,\
+100,100,0,0,3,10,0,8,60,60,{round(height * 0.115)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -161,4 +169,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             lines.append(
                 f"Dialogue: 1,{_fmt_time(start)},{_fmt_time(end)},Main,,0,0,0,,{intro}{body}"
             )
+    for start, end, text in credits:
+        if end - start < 0.3 or not text.strip():
+            continue
+        lines.append(
+            f"Dialogue: 2,{_fmt_time(start)},{_fmt_time(end)},Credit,,0,0,0,,"
+            f"{{\\fad(150,150)}}{_escape(text)}"
+        )
     return header + "\n".join(lines) + "\n"
